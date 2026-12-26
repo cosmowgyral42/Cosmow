@@ -1,12 +1,12 @@
 ﻿from datetime import datetime
-from pathlib import PurePath
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
 from pydantic import BaseModel, ConfigDict
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app.ai.embeddings import EmbeddingError
 from app.api.auth_dependencies import get_current_user
 from app.api.dependencies import get_db
 from app.models.document import Document
@@ -36,22 +36,76 @@ class DocumentResponse(BaseModel):
     created_at: datetime
 
 
+class DocumentListResponse(BaseModel):
+    items: list[DocumentResponse]
+    total: int
+    limit: int
+    offset: int
+    indexed_count: int
+    uploaded_count: int
+
+
 class EmbeddingResponse(BaseModel):
     document_id: int
     chunks_embedded: int
     status: str
 
 
-@router.get("/", response_model=list[DocumentResponse])
+@router.get("/", response_model=DocumentListResponse)
 def list_documents(
     current_user: Annotated[User, Depends(get_current_user)],
     db: Annotated[Session, Depends(get_db)],
+    q: Annotated[str | None, Query(max_length=200)] = None,
+    limit: Annotated[int, Query(ge=1, le=100)] = 20,
+    offset: Annotated[int, Query(ge=0)] = 0,
 ):
-    return db.scalars(
-        select(Document)
-        .where(Document.user_id == current_user.id)
-        .order_by(Document.created_at.desc())
+    user_filter = Document.user_id == current_user.id
+
+    base_query = select(Document).where(user_filter)
+
+    if q and q.strip():
+        base_query = base_query.where(
+            Document.title.ilike(f"%{q.strip()}%")
+        )
+
+    total = db.scalar(
+        select(func.count())
+        .select_from(Document)
+        .where(user_filter)
+        .where(
+            Document.title.ilike(f"%{q.strip()}%")
+            if q and q.strip()
+            else True
+        )
+    ) or 0
+
+    indexed_count = db.scalar(
+        select(func.count())
+        .select_from(Document)
+        .where(user_filter, Document.status == "indexed")
+    ) or 0
+
+    uploaded_count = db.scalar(
+        select(func.count())
+        .select_from(Document)
+        .where(user_filter, Document.status == "uploaded")
+    ) or 0
+
+    items = db.scalars(
+        base_query
+        .order_by(Document.created_at.desc(), Document.id.desc())
+        .offset(offset)
+        .limit(limit)
     ).all()
+
+    return DocumentListResponse(
+        items=items,
+        total=total,
+        limit=limit,
+        offset=offset,
+        indexed_count=indexed_count,
+        uploaded_count=uploaded_count,
+    )
 
 
 @router.post("/upload", response_model=DocumentResponse, status_code=201)
@@ -62,7 +116,7 @@ async def upload_document(
 ):
     filename = file.filename or ""
 
-    if PurePath(filename).suffix.lower() not in ALLOWED_EXTENSIONS:
+    if not filename.lower().endswith(tuple(ALLOWED_EXTENSIONS)):
         raise HTTPException(
             status_code=415,
             detail="Only .txt and .md files are supported.",
@@ -108,6 +162,11 @@ def embed_uploaded_document(
             status_code=404,
             detail="Document not found.",
         ) from None
+    except EmbeddingError:
+        raise HTTPException(
+            status_code=503,
+            detail="Gemini embeddings are temporarily unavailable. Check free-tier quota and permissions.",
+        ) from None
     except DocumentEmbeddingError:
         raise HTTPException(
             status_code=503,
@@ -119,6 +178,7 @@ def embed_uploaded_document(
         chunks_embedded=count,
         status="indexed",
     )
+
 
 @router.delete("/{document_id}", status_code=204)
 def delete_document(

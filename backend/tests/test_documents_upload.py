@@ -197,9 +197,122 @@ def test_list_documents_returns_only_current_users_documents(
     )
 
     assert response.status_code == 200
-    documents = response.json()
+    payload = response.json()
+    documents = payload["items"]
 
     assert len(documents) == 1
     assert documents[0]["title"] == "mine"
     assert documents[0]["status"] == "uploaded"
     assert "created_at" in documents[0]
+    assert payload["total"] == 1
+    assert payload["limit"] == 20
+    assert payload["offset"] == 0
+
+def test_document_pagination_and_search(client, unique_email):
+    headers = register_and_login(client, unique_email)
+
+    for filename, content in [
+        ("alpha.txt", b"Alpha content"),
+        ("beta.txt", b"Beta content"),
+        ("gamma.txt", b"Gamma content"),
+    ]:
+        response = client.post(
+            "/api/v1/documents/upload",
+            headers=headers,
+            files={"file": (filename, content, "text/plain")},
+        )
+        assert response.status_code == 201
+
+    page = client.get(
+        "/api/v1/documents/?limit=2&offset=1",
+        headers=headers,
+    )
+
+    assert page.status_code == 200
+    payload = page.json()
+    assert payload["total"] == 3
+    assert payload["limit"] == 2
+    assert payload["offset"] == 1
+    assert len(payload["items"]) == 2
+
+    search = client.get(
+        "/api/v1/documents/?q=alpha",
+        headers=headers,
+    )
+
+    assert search.status_code == 200
+    assert search.json()["total"] == 1
+    assert search.json()["items"][0]["title"] == "alpha"
+
+
+def test_document_delete_removes_document_and_chunks(
+    client, unique_email
+):
+    headers = register_and_login(client, unique_email)
+
+    upload = client.post(
+        "/api/v1/documents/upload",
+        headers=headers,
+        files={"file": ("delete-me.txt", b"Document to delete", "text/plain")},
+    )
+    assert upload.status_code == 201
+    document_id = upload.json()["id"]
+
+    db = SessionLocal()
+    try:
+        chunk = db.scalar(
+            select(DocumentChunk).where(
+                DocumentChunk.document_id == document_id
+            )
+        )
+        assert chunk is not None
+    finally:
+        db.close()
+
+    response = client.delete(
+        f"/api/v1/documents/{document_id}",
+        headers=headers,
+    )
+    assert response.status_code == 204
+
+    db = SessionLocal()
+    try:
+        assert db.get(Document, document_id) is None
+        remaining_chunk = db.scalar(
+            select(DocumentChunk).where(
+                DocumentChunk.document_id == document_id
+            )
+        )
+        assert remaining_chunk is None
+    finally:
+        db.close()
+
+
+def test_user_cannot_delete_another_users_document(
+    client, unique_email
+):
+    owner_headers = register_and_login(client, unique_email)
+    attacker_headers = register_and_login(
+        client, f"attacker_{unique_email}"
+    )
+
+    upload = client.post(
+        "/api/v1/documents/upload",
+        headers=owner_headers,
+        files={"file": ("private.txt", b"Private document", "text/plain")},
+    )
+    assert upload.status_code == 201
+    document_id = upload.json()["id"]
+
+    response = client.delete(
+        f"/api/v1/documents/{document_id}",
+        headers=attacker_headers,
+    )
+
+    assert response.status_code == 404
+
+    db = SessionLocal()
+    try:
+        assert db.get(Document, document_id) is not None
+    finally:
+        db.close()

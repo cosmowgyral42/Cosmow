@@ -44,8 +44,19 @@ class GeminiEmbeddingProvider:
                 json=payload,
             )
             if response.status_code in (402, 403, 429):
+                try:
+                    provider_error = response.json().get("error", {})
+                    provider_code = provider_error.get("status", "UNKNOWN")
+                    provider_message = provider_error.get(
+                        "message", "No provider message returned."
+                    )
+                except (ValueError, AttributeError):
+                    provider_code = "UNKNOWN"
+                    provider_message = "No readable provider error returned."
+
                 raise EmbeddingError(
-                    "Gemini embedding quota is unavailable. Check the Free Tier quota."
+                    f"Gemini request rejected ({response.status_code}, "
+                    f"{provider_code}): {provider_message[:300]}"
                 )
             response.raise_for_status()
             data = response.json()

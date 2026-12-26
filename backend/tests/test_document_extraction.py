@@ -40,3 +40,30 @@ def test_character_limit_is_enforced(monkeypatch):
     )
     with pytest.raises(ValueError, match="character limit"):
         extract_text("notes.txt", b"four")
+
+def test_sanitize_filename_removes_unix_path_components():
+    from app.services.document_extraction import sanitize_filename
+
+    assert sanitize_filename("../../private/notes.txt") == "notes.txt"
+
+
+def test_sanitize_filename_removes_windows_path_components():
+    from app.services.document_extraction import sanitize_filename
+
+    assert sanitize_filename(r"..\private\notes.txt") == "notes.txt"
+
+
+def test_sanitize_filename_rejects_empty_filename():
+    from app.services.document_extraction import sanitize_filename
+
+    with pytest.raises(ValueError, match="valid filename"):
+        sanitize_filename("../")
+
+
+def test_extract_text_rejects_null_bytes():
+    with pytest.raises(ValueError, match="Binary-like"):
+        extract_text("notes.txt", b"hello\x00world")
+
+
+def test_extract_text_accepts_sanitized_path():
+    assert extract_text("../../private/notes.txt", b"safe text") == "safe text"

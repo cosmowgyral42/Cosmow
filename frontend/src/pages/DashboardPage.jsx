@@ -1,4 +1,4 @@
-import { useState } from "react";
+ï»¿import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "../hooks/useAuth.js";
 import useDocuments from "../hooks/useDocuments.js";
@@ -15,14 +15,18 @@ function formatDate(value) {
 
 export default function DashboardPage() {
   const { user, logout } = useAuth();
+
   const {
     documents,
+    total,
+    indexedCount,
+    uploadedCount,
     loading,
     deletingId,
     loadError,
     refresh,
     remove,
-  } = useDocuments();
+  } = useDocuments({ limit: 5 });
 
   const navigate = useNavigate();
   const [logoutError, setLogoutError] = useState("");
@@ -55,16 +59,6 @@ export default function DashboardPage() {
       // The hook exposes the API error.
     }
   }
-
-  const indexedCount = documents.filter(
-    (doc) => doc.status === "indexed"
-  ).length;
-
-  const waitingCount = documents.filter(
-    (doc) => doc.status === "uploaded"
-  ).length;
-
-  const recentDocuments = documents.slice(0, 5);
 
   return (
     <main className="dashboard-shell">
@@ -110,15 +104,15 @@ export default function DashboardPage() {
         <section className="dashboard-stats" aria-label="Document statistics">
           <article className="dashboard-stat-card">
             <span>Total documents</span>
-            <strong>{loading ? "—" : documents.length}</strong>
+            <strong>{loading ? "â€”" : total}</strong>
           </article>
           <article className="dashboard-stat-card">
             <span>Cooked</span>
-            <strong>{loading ? "—" : indexedCount}</strong>
+            <strong>{loading ? "â€”" : indexedCount}</strong>
           </article>
           <article className="dashboard-stat-card">
             <span>Waiting to cook</span>
-            <strong>{loading ? "—" : waitingCount}</strong>
+            <strong>{loading ? "â€”" : uploadedCount}</strong>
           </article>
         </section>
 
@@ -145,15 +139,15 @@ export default function DashboardPage() {
           {!loading && loadError && (
             <div className="dashboard-message" role="alert">
               <p>{loadError}</p>
-              <button className="secondary-button" onClick={refresh}>
+              <button className="secondary-button" onClick={() => refresh().catch(() => {})}>
                 Try again
               </button>
             </div>
           )}
 
-          {!loading && !loadError && documents.length === 0 && (
+          {!loading && !loadError && total === 0 && (
             <div className="dashboard-empty">
-              <span className="dashboard-empty-icon">??</span>
+              <span className="dashboard-empty-icon">{"\u2728"}</span>
               <h3>Your garden is waiting.</h3>
               <p>Upload your first document to start building your knowledge base.</p>
               <button
@@ -165,9 +159,9 @@ export default function DashboardPage() {
             </div>
           )}
 
-          {!loading && !loadError && recentDocuments.length > 0 && (
+          {!loading && !loadError && documents.length > 0 && (
             <div className="dashboard-document-list">
-              {recentDocuments.map((doc) => (
+              {documents.map((doc) => (
                 <article className="dashboard-document-row" key={doc.id}>
                   <div className="dashboard-document-info">
                     <strong>{doc.original_filename || doc.title}</strong>
@@ -226,4 +220,3 @@ export default function DashboardPage() {
     </main>
   );
 }
-

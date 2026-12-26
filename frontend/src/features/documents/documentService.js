@@ -1,7 +1,14 @@
 ﻿import { apiRequest } from "../../lib/apiClient.js";
 
-export async function listDocuments() {
-  return apiRequest("documents/");
+export async function listDocuments({ q = "", limit = 20, offset = 0 } = {}) {
+  const params = new URLSearchParams({
+    limit: String(limit),
+    offset: String(offset),
+  });
+
+  if (q.trim()) params.set("q", q.trim());
+
+  return apiRequest(`documents/?${params.toString()}`);
 }
 
 export async function uploadDocument(file) {
@@ -25,4 +32,3 @@ export async function deleteDocument(documentId) {
     method: "DELETE",
   });
 }
-

@@ -11,6 +11,12 @@ export default function DocumentsPage() {
 
   const {
     documents,
+    total,
+    page,
+    setPage,
+    totalPages,
+    searchQuery,
+    setSearchQuery,
     loading,
     uploading,
     deletingId,
@@ -21,7 +27,7 @@ export default function DocumentsPage() {
     upload,
     embed,
     remove,
-  } = useDocuments();
+  } = useDocuments({ limit: 20 });
 
   async function handleUpload(file) {
     try {
@@ -92,9 +98,22 @@ export default function DocumentsPage() {
           </div>
         )}
 
-        <h2 className="cos-section-heading">
-          Your documents ({documents.length})
-        </h2>
+        <div className="cos-document-toolbar">
+          <h2 className="cos-section-heading">
+            Your documents ({total})
+          </h2>
+
+          <label className="cos-search-label">
+            <span>Search documents</span>
+            <input
+              type="search"
+              value={searchQuery}
+              onChange={(event) => setSearchQuery(event.target.value)}
+              placeholder="Search by title..."
+              maxLength={200}
+            />
+          </label>
+        </div>
 
         {loading ? (
           <p role="status">Loading your documents...</p>
@@ -110,12 +129,47 @@ export default function DocumentsPage() {
             </button>
           </div>
         ) : (
-          <DocumentList
-            documents={documents}
-            onEmbed={handleEmbed}
-            onDelete={handleDelete}
-            deletingId={deletingId}
-          />
+          <>
+            {total === 0 && searchQuery.trim() ? (
+              <div className="cos-empty-state">
+                <h3>No matching documents</h3>
+                <p>Try another title or clear your search.</p>
+              </div>
+            ) : (
+              <DocumentList
+                documents={documents}
+                onEmbed={handleEmbed}
+                onDelete={handleDelete}
+                deletingId={deletingId}
+              />
+            )}
+
+            {total > 0 && (
+              <nav className="cos-pagination" aria-label="Document pages">
+                <button
+                  className="cos-button cos-button-secondary"
+                  type="button"
+                  disabled={page <= 1}
+                  onClick={() => setPage((current) => current - 1)}
+                >
+                  Previous
+                </button>
+
+                <span>
+                  Page {page} of {totalPages}
+                </span>
+
+                <button
+                  className="cos-button cos-button-secondary"
+                  type="button"
+                  disabled={page >= totalPages}
+                  onClick={() => setPage((current) => current + 1)}
+                >
+                  Next
+                </button>
+              </nav>
+            )}
+          </>
         )}
       </div>
     </main>

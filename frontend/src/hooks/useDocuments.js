@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+﻿import { useCallback, useEffect, useRef, useState } from "react";
 import {
   listDocuments,
   uploadDocument as uploadDocumentRequest,
@@ -9,58 +9,75 @@ import {
 const MAX_FILE_SIZE = 1024 * 1024;
 const ALLOWED_EXTENSIONS = [".txt", ".md"];
 
-export default function useDocuments() {
+export default function useDocuments({ limit = 20 } = {}) {
   const [documents, setDocuments] = useState([]);
+  const [total, setTotal] = useState(0);
+  const [indexedCount, setIndexedCount] = useState(0);
+  const [uploadedCount, setUploadedCount] = useState(0);
+  const [page, setPage] = useState(1);
+  const [searchQuery, setSearchQuery] = useState("");
   const [loading, setLoading] = useState(true);
   const [uploading, setUploading] = useState(false);
   const [deletingId, setDeletingId] = useState(null);
   const [error, setError] = useState("");
   const [loadError, setLoadError] = useState("");
 
-  const initialLoadStarted = useRef(false);
-  const refreshInFlight = useRef(null);
+  const requestSequence = useRef(0);
+  const totalPages = Math.max(1, Math.ceil(total / limit));
 
-  const refresh = useCallback(() => {
-    // Reuse an in-flight list request instead of sending duplicates.
-    if (refreshInFlight.current) {
-      return refreshInFlight.current;
-    }
-
+  const load = useCallback(async (query = searchQuery, pageNumber = page) => {
+    const requestId = ++requestSequence.current;
     setLoading(true);
     setLoadError("");
 
-    const request = listDocuments()
-      .then((result) => {
-        if (!Array.isArray(result)) {
-          throw new Error("The server returned an unexpected document list.");
-        }
-        setDocuments(result);
-        return result;
-      })
-      .catch((err) => {
-        // Preserve the last successfully loaded documents on failure.
-        setLoadError(err.message || "Unable to load your documents.");
-        throw err;
-      })
-      .finally(() => {
-        setLoading(false);
-        refreshInFlight.current = null;
+    try {
+      const result = await listDocuments({
+        q: query,
+        limit,
+        offset: (pageNumber - 1) * limit,
       });
 
-    refreshInFlight.current = request;
-    return request;
-  }, []);
+      if (!result || !Array.isArray(result.items)) {
+        throw new Error("The server returned an unexpected document list.");
+      }
+
+      if (requestId === requestSequence.current) {
+        setDocuments(result.items);
+        setTotal(result.total);
+        setIndexedCount(result.indexed_count);
+        setUploadedCount(result.uploaded_count);
+      }
+
+      return result;
+    } catch (err) {
+      if (requestId === requestSequence.current) {
+        setLoadError(err.message || "Unable to load your documents.");
+      }
+      throw err;
+    } finally {
+      if (requestId === requestSequence.current) {
+        setLoading(false);
+      }
+    }
+  }, [limit, page, searchQuery]);
+
+  const refresh = useCallback(
+    () => load(searchQuery, page),
+    [load, searchQuery, page]
+  );
 
   useEffect(() => {
-    // React Strict Mode replays effects in development. This ref prevents
-    // the replay from starting a second initial fetch for this hook instance.
-    if (initialLoadStarted.current) return;
-    initialLoadStarted.current = true;
+    const timer = setTimeout(() => {
+      load(searchQuery, page).catch(() => {});
+    }, 250);
 
-    refresh().catch(() => {
-      // The hook exposes loadError to the page.
-    });
-  }, [refresh]);
+    return () => clearTimeout(timer);
+  }, [load, searchQuery, page]);
+
+  const updateSearch = useCallback((value) => {
+    setSearchQuery(value);
+    setPage(1);
+  }, []);
 
   const upload = useCallback(async (file) => {
     setError("");
@@ -82,10 +99,9 @@ export default function useDocuments() {
 
     try {
       const result = await uploadDocumentRequest(file);
-      setDocuments((current) => [
-        result,
-        ...current.filter((doc) => doc.id !== result.id),
-      ]);
+      setSearchQuery("");
+      setPage(1);
+      await load("", 1);
       return result;
     } catch (err) {
       setError(err.message || "Document upload failed.");
@@ -93,26 +109,20 @@ export default function useDocuments() {
     } finally {
       setUploading(false);
     }
-  }, []);
+  }, [load]);
 
   const embed = useCallback(async (documentId) => {
     setError("");
 
     try {
       const result = await embedDocumentRequest(documentId);
-      setDocuments((current) =>
-        current.map((doc) =>
-          doc.id === documentId
-            ? { ...doc, status: result.status ?? "indexed" }
-            : doc
-        )
-      );
+      await refresh();
       return result;
     } catch (err) {
       setError(err.message || "Cooking failed. Please try again.");
       throw err;
     }
-  }, []);
+  }, [refresh]);
 
   const remove = useCallback(async (documentId) => {
     if (deletingId !== null) return;
@@ -122,19 +132,30 @@ export default function useDocuments() {
 
     try {
       await deleteDocumentRequest(documentId);
-      setDocuments((current) =>
-        current.filter((doc) => doc.id !== documentId)
-      );
+
+      if (documents.length === 1 && page > 1) {
+        setPage((current) => current - 1);
+      } else {
+        await refresh();
+      }
     } catch (err) {
       setError(err.message || "Unable to delete this document.");
       throw err;
     } finally {
       setDeletingId(null);
     }
-  }, [deletingId]);
+  }, [deletingId, documents.length, page, refresh]);
 
   return {
     documents,
+    total,
+    indexedCount,
+    uploadedCount,
+    page,
+    setPage,
+    totalPages,
+    searchQuery,
+    setSearchQuery: updateSearch,
     loading,
     uploading,
     deletingId,

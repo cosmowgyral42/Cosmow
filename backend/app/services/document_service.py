@@ -9,6 +9,7 @@ from app.services.document_extraction import (
     ALLOWED_EXTENSIONS,
     MAX_DOCUMENT_BYTES,
     extract_text,
+    sanitize_filename,
 )
 
 
@@ -20,6 +21,7 @@ def create_document(
     content_type: str,
     content: bytes,
 ) -> Document:
+    filename = sanitize_filename(filename)
     path = PurePath(filename)
     extension = path.suffix.lower()
     text = extract_text(filename, content)
