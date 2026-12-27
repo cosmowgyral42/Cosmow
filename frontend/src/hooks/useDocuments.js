@@ -1,9 +1,10 @@
-﻿import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   listDocuments,
   uploadDocument as uploadDocumentRequest,
   embedDocument as embedDocumentRequest,
   deleteDocument as deleteDocumentRequest,
+  fetchDocumentChunks as fetchDocumentChunksRequest,
 } from "../features/documents/documentService.js";
 
 const MAX_FILE_SIZE = 1024 * 1024;
@@ -18,11 +19,17 @@ export default function useDocuments({ limit = 20 } = {}) {
   const [searchQuery, setSearchQuery] = useState("");
   const [loading, setLoading] = useState(true);
   const [uploading, setUploading] = useState(false);
+  const [embeddingId, setEmbeddingId] = useState(null);
   const [deletingId, setDeletingId] = useState(null);
   const [error, setError] = useState("");
   const [loadError, setLoadError] = useState("");
+  const [chunks, setChunks] = useState([]);
+  const [chunksDocumentId, setChunksDocumentId] = useState(null);
+  const [chunksLoading, setChunksLoading] = useState(false);
+  const [chunksError, setChunksError] = useState("");
 
   const requestSequence = useRef(0);
+  const chunkRequestSequence = useRef(0);
   const totalPages = Math.max(1, Math.ceil(total / limit));
 
   const load = useCallback(async (query = searchQuery, pageNumber = page) => {
@@ -112,7 +119,10 @@ export default function useDocuments({ limit = 20 } = {}) {
   }, [load]);
 
   const embed = useCallback(async (documentId) => {
+    if (embeddingId !== null) return;
+
     setError("");
+    setEmbeddingId(documentId);
 
     try {
       const result = await embedDocumentRequest(documentId);
@@ -121,9 +131,50 @@ export default function useDocuments({ limit = 20 } = {}) {
     } catch (err) {
       setError(err.message || "Cooking failed. Please try again.");
       throw err;
+    } finally {
+      setEmbeddingId(null);
     }
-  }, [refresh]);
+  }, [embeddingId, refresh]);
 
+  const clearChunks = useCallback(() => {
+    chunkRequestSequence.current += 1;
+    setChunks([]);
+    setChunksDocumentId(null);
+    setChunksError("");
+    setChunksLoading(false);
+  }, []);
+
+  const fetchChunks = useCallback(async (documentId) => {
+    const requestId = ++chunkRequestSequence.current;
+
+    setChunksLoading(true);
+    setChunksError("");
+    setChunks([]);
+    setChunksDocumentId(documentId);
+
+    try {
+      const result = await fetchDocumentChunksRequest(documentId);
+
+      if (!result || !Array.isArray(result.chunks)) {
+        throw new Error("The server returned an unexpected chunk response.");
+      }
+
+      if (requestId === chunkRequestSequence.current) {
+        setChunks(result.chunks);
+      }
+
+      return result;
+    } catch (err) {
+      if (requestId === chunkRequestSequence.current) {
+        setChunksError(err.message || "Unable to fetch document chunks.");
+      }
+      throw err;
+    } finally {
+      if (requestId === chunkRequestSequence.current) {
+        setChunksLoading(false);
+      }
+    }
+  }, []);
   const remove = useCallback(async (documentId) => {
     if (deletingId !== null) return;
 
@@ -132,6 +183,7 @@ export default function useDocuments({ limit = 20 } = {}) {
 
     try {
       await deleteDocumentRequest(documentId);
+      if (chunksDocumentId === documentId) clearChunks();
 
       if (documents.length === 1 && page > 1) {
         setPage((current) => current - 1);
@@ -144,13 +196,19 @@ export default function useDocuments({ limit = 20 } = {}) {
     } finally {
       setDeletingId(null);
     }
-  }, [deletingId, documents.length, page, refresh]);
+  }, [deletingId, documents.length, page, refresh, chunksDocumentId, clearChunks]);
 
   return {
     documents,
     total,
     indexedCount,
     uploadedCount,
+    chunks,
+    chunksDocumentId,
+    chunksLoading,
+    chunksError,
+    fetchChunks,
+    clearChunks,
     page,
     setPage,
     totalPages,
@@ -158,6 +216,7 @@ export default function useDocuments({ limit = 20 } = {}) {
     setSearchQuery: updateSearch,
     loading,
     uploading,
+    embeddingId,
     deletingId,
     error,
     loadError,

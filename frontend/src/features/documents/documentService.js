@@ -32,3 +32,7 @@ export async function deleteDocument(documentId) {
     method: "DELETE",
   });
 }
+
+export async function fetchDocumentChunks(documentId) {
+  return apiRequest(`documents/${documentId}/chunks`);
+}

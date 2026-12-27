@@ -1,4 +1,4 @@
-Ôªøimport { Link } from "react-router-dom";
+import { Link } from "react-router-dom";
 import { useAuth } from "../hooks/useAuth.js";
 import useDocuments from "../hooks/useDocuments.js";
 import UploadZone from "../features/documents/UploadZone.jsx";
@@ -12,6 +12,15 @@ export default function DocumentsPage() {
   const {
     documents,
     total,
+    indexedCount,
+    uploadedCount,
+    embeddingId,
+    chunks,
+    chunksDocumentId,
+    chunksLoading,
+    chunksError,
+    fetchChunks,
+    clearChunks,
     page,
     setPage,
     totalPages,
@@ -45,6 +54,18 @@ export default function DocumentsPage() {
     }
   }
 
+  async function handleFetchChunks(documentId) {
+    try {
+      await fetchChunks(documentId);
+    } catch {
+      // The hook exposes the chunk error.
+    }
+  }
+
+  function handleCloseChunks() {
+    clearChunks();
+  }
+
   async function handleDelete(documentId) {
     const confirmed = window.confirm(
       "Permanently delete this document and its cooked content?"
@@ -64,7 +85,7 @@ export default function DocumentsPage() {
       <header className="documents-header">
         <div>
           <Link className="cos-back-link" to="/dashboard">
-            ‚Üê Dashboard
+            Back to Dashboard
           </Link>
           <h1>Your knowledge base</h1>
           <p>
@@ -93,7 +114,7 @@ export default function DocumentsPage() {
               onClick={() => setError("")}
               aria-label="Dismiss error"
             >
-              √ó
+              ◊
             </button>
           </div>
         )}
@@ -113,6 +134,15 @@ export default function DocumentsPage() {
               maxLength={200}
             />
           </label>
+        </div>
+
+        <div className="cos-document-counts" aria-label="Document indexing totals">
+          <span>
+            Cooked: <strong>{loading ? "ó" : indexedCount}</strong>
+          </span>
+          <span>
+            Waiting to cook: <strong>{loading ? "ó" : uploadedCount}</strong>
+          </span>
         </div>
 
         {loading ? (
@@ -140,7 +170,14 @@ export default function DocumentsPage() {
                 documents={documents}
                 onEmbed={handleEmbed}
                 onDelete={handleDelete}
+                onFetchChunks={handleFetchChunks}
+                onCloseChunks={handleCloseChunks}
+                chunks={chunks}
+                chunksDocumentId={chunksDocumentId}
+                chunksLoading={chunksLoading}
+                chunksError={chunksError}
                 deletingId={deletingId}
+                embeddingId={embeddingId}
               />
             )}
 

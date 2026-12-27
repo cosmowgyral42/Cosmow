@@ -232,3 +232,142 @@
     gap: 10px;
   }
 }
+
+/* Document experience improvements */
+.cos-document-card {
+  flex-wrap: wrap;
+}
+
+.cos-document-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.cos-document-actions button {
+  min-height: 40px;
+}
+
+.cos-document-chunks {
+  flex-basis: 100%;
+  min-width: 0;
+  width: 100%;
+}
+
+.cos-chunk-viewer {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 18px;
+  border: 1px solid #f0dce8;
+  border-radius: 14px;
+  background: #fffafd;
+}
+
+.cos-chunk-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.cos-chunk-header h4 {
+  margin: 0 0 4px;
+}
+
+.cos-chunk-header p {
+  margin: 0;
+  color: #817486;
+  font-size: .85rem;
+}
+
+.cos-chunk-card {
+  margin-top: 12px;
+  padding: 14px;
+  border: 1px solid #f0dce8;
+  border-radius: 12px;
+  background: #fff;
+}
+
+.cos-chunk-meta {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 10px;
+  color: #865174;
+  font-size: .85rem;
+}
+
+.cos-chunk-card p {
+  margin: 0;
+  color: #493c4b;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+@media (max-width: 600px) {
+  .cos-document-actions {
+    width: 100%;
+    justify-content: stretch;
+  }
+
+  .cos-document-actions button {
+    flex: 1 1 100%;
+    width: 100%;
+  }
+
+  .cos-chunk-viewer {
+    padding: 12px;
+  }
+}
+
+/* Chunk viewer performance and stability */
+.cos-chunk-list {
+  display: grid;
+  gap: 12px;
+  width: 100%;
+  min-width: 0;
+}
+
+.cos-chunk-card {
+  min-width: 0;
+  contain: layout paint;
+  overflow-wrap: anywhere;
+}
+
+.cos-chunk-card:hover {
+  transform: none;
+  filter: none;
+}
+
+.cos-chunk-card p {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.cos-chunk-pagination {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 14px;
+  margin-top: 20px;
+  padding-top: 16px;
+  border-top: 1px solid #f0dce8;
+}
+
+.cos-chunk-pagination span {
+  color: #725c70;
+  font-size: .9rem;
+  font-weight: 600;
+}
+
+.cos-chunk-pagination button:disabled {
+  opacity: .4;
+  cursor: not-allowed;
+}
