@@ -178,10 +178,16 @@ def embed_uploaded_document(
             status_code=404,
             detail="Document not found.",
         ) from None
-    except EmbeddingError:
+    except EmbeddingError as exc:
+        if exc.status_code == 429:
+            raise HTTPException(
+                status_code=429,
+                detail="Gemini request limit reached. Please wait before trying again.",
+            ) from None
+
         raise HTTPException(
             status_code=503,
-            detail="Gemini embeddings are temporarily unavailable. Check free-tier quota and permissions.",
+            detail="Gemini embeddings are temporarily unavailable. Check configuration and permissions.",
         ) from None
     except DocumentEmbeddingError:
         raise HTTPException(

@@ -2,6 +2,7 @@ from types import SimpleNamespace
 
 from fastapi.testclient import TestClient
 
+from app.ai.embeddings import EmbeddingError
 from app.ai.schemas import AIResponse
 from app.api.auth_dependencies import get_current_user
 from app.api.dependencies import get_db
@@ -235,3 +236,26 @@ def test_cors_rejects_unconfigured_frontend_origin():
         )
 
     assert "access-control-allow-origin" not in response.headers
+
+
+
+def test_rag_maps_gemini_embedding_quota_to_429(monkeypatch):
+    def fail_retrieval(*args, **kwargs):
+        raise EmbeddingError(
+            "Private provider details must not leak.",
+            status_code=429,
+        )
+
+    monkeypatch.setattr(rag_api, "retrieve_chunks", fail_retrieval)
+
+    with TestClient(app) as client:
+        response = client.post(
+            "/api/v1/rag/ask",
+            json={"question": "Test quota handling"},
+        )
+
+    assert response.status_code == 429
+    assert response.json()["detail"] == (
+        "Gemini request limit reached. Please wait before trying again."
+    )
+    assert "Private provider details" not in response.text

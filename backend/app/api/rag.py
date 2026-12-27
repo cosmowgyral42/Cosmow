@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
+from app.ai.embeddings import EmbeddingError
 from app.ai.providers.openrouter import OpenRouterProvider
 from app.ai.schemas import AIRequest
 from app.api.auth_dependencies import get_current_user
@@ -51,6 +52,17 @@ def ask_rag(
             question=request.question,
             limit=request.limit,
         )
+    except EmbeddingError as exc:
+        if exc.status_code == 429:
+            raise HTTPException(
+                status_code=429,
+                detail="Gemini request limit reached. Please wait before trying again.",
+            ) from None
+
+        raise HTTPException(
+            status_code=503,
+            detail="Gemini embeddings are temporarily unavailable. Check configuration and permissions.",
+        ) from None
     except RetrievalError:
         raise HTTPException(
             status_code=503,

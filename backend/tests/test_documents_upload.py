@@ -1,3 +1,4 @@
+from app.ai.embeddings import EmbeddingError
 from sqlalchemy import select
 from app.core.database import SessionLocal
 from app.models.document import Document
@@ -514,3 +515,37 @@ def test_fetch_document_with_no_chunks_returns_empty_list(client, unique_email):
         "total": 0,
         "chunks": [],
     }
+
+
+def test_embedding_api_returns_429_for_quota_failure(
+    client, unique_email, monkeypatch
+):
+    headers = register_and_login(client, unique_email)
+
+    upload = client.post(
+        "/api/v1/documents/upload",
+        headers=headers,
+        files={"file": ("quota.txt", b"Test content", "text/plain")},
+    )
+    assert upload.status_code == 201
+
+    document_id = upload.json()["id"]
+
+    def fail_embedding(*args, **kwargs):
+        raise EmbeddingError(
+            "Private provider error containing sensitive details",
+            status_code=429,
+        )
+
+    monkeypatch.setattr("app.api.documents.embed_document", fail_embedding)
+
+    response = client.post(
+        f"/api/v1/documents/{document_id}/embed",
+        headers=headers,
+    )
+
+    assert response.status_code == 429
+    assert response.json()["detail"] == (
+        "Gemini request limit reached. Please wait before trying again."
+    )
+    assert "Private provider error" not in response.text
