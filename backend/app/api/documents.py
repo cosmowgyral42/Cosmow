@@ -10,6 +10,7 @@ from app.ai.embeddings import EmbeddingError
 from app.api.auth_dependencies import get_current_user
 from app.api.dependencies import get_db
 from app.models.document import Document
+from app.models.document_chunk import DocumentChunk
 from app.models.user import User
 from app.services.document_service import (
     ALLOWED_EXTENSIONS,
@@ -49,6 +50,21 @@ class EmbeddingResponse(BaseModel):
     document_id: int
     chunks_embedded: int
     status: str
+
+
+class DocumentChunkResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    chunk_index: int
+    content: str
+    char_count: int
+
+
+class DocumentChunksResponse(BaseModel):
+    document_id: int
+    total: int
+    chunks: list[DocumentChunkResponse]
 
 
 @router.get("/", response_model=DocumentListResponse)
@@ -177,6 +193,38 @@ def embed_uploaded_document(
         document_id=document_id,
         chunks_embedded=count,
         status="indexed",
+    )
+
+
+@router.get("/{document_id}/chunks", response_model=DocumentChunksResponse)
+def get_document_chunks(
+    document_id: int,
+    current_user: Annotated[User, Depends(get_current_user)],
+    db: Annotated[Session, Depends(get_db)],
+):
+    document = db.scalar(
+        select(Document).where(
+            Document.id == document_id,
+            Document.user_id == current_user.id,
+        )
+    )
+
+    if document is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Document not found.",
+        )
+
+    chunks = db.scalars(
+        select(DocumentChunk)
+        .where(DocumentChunk.document_id == document_id)
+        .order_by(DocumentChunk.chunk_index.asc())
+    ).all()
+
+    return DocumentChunksResponse(
+        document_id=document_id,
+        total=len(chunks),
+        chunks=chunks,
     )
 
 

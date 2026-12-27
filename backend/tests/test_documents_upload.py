@@ -397,3 +397,120 @@ def test_unauthorized_delete_preserves_document_and_chunks(
         assert remaining_chunk.content == "Protected content"
     finally:
         db.close()
+
+
+def test_fetch_document_chunks_returns_ordered_chunks(client, unique_email):
+    headers = register_and_login(client, unique_email)
+    content = "a" * 2500
+
+    upload = client.post(
+        "/api/v1/documents/upload",
+        headers=headers,
+        files={"file": ("ordered.txt", content.encode(), "text/plain")},
+    )
+
+    assert upload.status_code == 201
+    document_id = upload.json()["id"]
+
+    response = client.get(
+        f"/api/v1/documents/{document_id}/chunks",
+        headers=headers,
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+
+    assert payload["document_id"] == document_id
+    assert payload["total"] == 3
+    assert [chunk["chunk_index"] for chunk in payload["chunks"]] == [0, 1, 2]
+    assert [chunk["char_count"] for chunk in payload["chunks"]] == [1000, 1000, 800]
+    assert payload["chunks"][0]["content"] == content[:1000]
+    assert payload["chunks"][1]["content"] == content[850:1850]
+    assert payload["chunks"][2]["content"] == content[1700:]
+
+
+def test_fetch_document_chunks_requires_authentication(client):
+    response = client.get("/api/v1/documents/1/chunks")
+
+    assert response.status_code == 401
+
+
+def test_user_cannot_fetch_another_users_chunks(client, unique_email):
+    owner_headers = register_and_login(client, unique_email)
+    attacker_headers = register_and_login(
+        client, f"chunk_attacker_{unique_email}"
+    )
+
+    upload = client.post(
+        "/api/v1/documents/upload",
+        headers=owner_headers,
+        files={"file": ("private.txt", b"Private chunks", "text/plain")},
+    )
+
+    assert upload.status_code == 201
+    document_id = upload.json()["id"]
+
+    response = client.get(
+        f"/api/v1/documents/{document_id}/chunks",
+        headers=attacker_headers,
+    )
+
+    assert response.status_code == 404
+    assert response.json()["detail"] == "Document not found."
+
+
+def test_fetch_nonexistent_document_chunks_returns_404(client, unique_email):
+    headers = register_and_login(client, unique_email)
+
+    db = SessionLocal()
+    try:
+        highest_id = db.scalar(
+            select(Document.id).order_by(Document.id.desc()).limit(1)
+        ) or 0
+        nonexistent_id = highest_id + 1
+    finally:
+        db.close()
+
+    response = client.get(
+        f"/api/v1/documents/{nonexistent_id}/chunks",
+        headers=headers,
+    )
+
+    assert response.status_code == 404
+    assert response.json()["detail"] == "Document not found."
+
+
+def test_fetch_document_with_no_chunks_returns_empty_list(client, unique_email):
+    headers = register_and_login(client, unique_email)
+
+    db = SessionLocal()
+    try:
+        user = db.scalar(select(User).where(User.email == unique_email))
+        assert user is not None
+
+        document = Document(
+            user_id=user.id,
+            title="Empty document",
+            original_filename="empty.txt",
+            content_type="text/plain",
+            file_size_bytes=0,
+            status="uploaded",
+        )
+        db.add(document)
+        db.commit()
+        db.refresh(document)
+        document_id = document.id
+    finally:
+        db.close()
+
+    response = client.get(
+        f"/api/v1/documents/{document_id}/chunks",
+        headers=headers,
+    )
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "document_id": document_id,
+        "total": 0,
+        "chunks": [],
+    }
