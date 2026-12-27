@@ -316,3 +316,84 @@ def test_user_cannot_delete_another_users_document(
         assert db.get(Document, document_id) is not None
     finally:
         db.close()
+
+
+def test_delete_document_requires_authentication(client):
+    response = client.delete("/api/v1/documents/1")
+
+    assert response.status_code == 401
+
+
+def test_delete_nonexistent_document_returns_404(
+    client, unique_email
+):
+    headers = register_and_login(client, unique_email)
+
+    db = SessionLocal()
+    try:
+        highest_id = db.scalar(
+            select(Document.id)
+            .order_by(Document.id.desc())
+            .limit(1)
+        ) or 0
+        nonexistent_id = highest_id + 1
+    finally:
+        db.close()
+
+    response = client.delete(
+        f"/api/v1/documents/{nonexistent_id}",
+        headers=headers,
+    )
+
+    assert response.status_code == 404
+    assert response.json()["detail"] == "Document not found."
+
+
+def test_unauthorized_delete_preserves_document_and_chunks(
+    client, unique_email
+):
+    owner_headers = register_and_login(client, unique_email)
+    attacker_headers = register_and_login(
+        client, f"attacker_chunks_{unique_email}"
+    )
+
+    upload = client.post(
+        "/api/v1/documents/upload",
+        headers=owner_headers,
+        files={"file": ("protected.txt", b"Protected content", "text/plain")},
+    )
+
+    assert upload.status_code == 201
+    document_id = upload.json()["id"]
+
+    db = SessionLocal()
+    try:
+        original_chunk = db.scalar(
+            select(DocumentChunk).where(
+                DocumentChunk.document_id == document_id
+            )
+        )
+        assert original_chunk is not None
+    finally:
+        db.close()
+
+    response = client.delete(
+        f"/api/v1/documents/{document_id}",
+        headers=attacker_headers,
+    )
+
+    assert response.status_code == 404
+
+    db = SessionLocal()
+    try:
+        assert db.get(Document, document_id) is not None
+
+        remaining_chunk = db.scalar(
+            select(DocumentChunk).where(
+                DocumentChunk.document_id == document_id
+            )
+        )
+        assert remaining_chunk is not None
+        assert remaining_chunk.content == "Protected content"
+    finally:
+        db.close()
