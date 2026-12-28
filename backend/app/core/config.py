@@ -22,7 +22,7 @@ class Settings(BaseSettings):
 
     gemini_api_key: str = ""
     gemini_embedding_model: str = "gemini-embedding-2"
-    gemini_embedding_dimensions: int = Field(default=768, ge=1, le=3072)
+    gemini_embedding_dimensions: int = Field(default=768, ge=768, le=768)
     gemini_embedding_timeout_seconds: float = Field(default=15.0, gt=0, le=120)
     rag_min_similarity: float = Field(default=0.70, ge=0.0, le=1.0)
 

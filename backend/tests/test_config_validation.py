@@ -21,6 +21,9 @@ from app.core.config import Settings
         ("access_token_expire_minutes", 1441),
         ("supabase_jwks_timeout_seconds", 0),
         ("supabase_jwks_timeout_seconds", 31),
+        ("gemini_embedding_dimensions", 767),
+        ("gemini_embedding_dimensions", 769),
+        ("gemini_embedding_dimensions", 1536),
     ],
 )
 def test_invalid_security_configuration_is_rejected(field, value):
@@ -107,3 +110,11 @@ def test_multiple_explicit_cors_origins_are_accepted():
         cors_allowed_origins="http://localhost:5173,https://example.com",
     )
     assert settings.cors_allowed_origins == "http://localhost:5173,https://example.com"
+
+
+def test_pgvector_embedding_dimension_is_fixed_at_768():
+    settings = Settings(
+        database_url="postgresql://localhost/cosmow_test",
+        jwt_secret_key="test-only-secret",
+    )
+    assert settings.gemini_embedding_dimensions == 768
