@@ -353,3 +353,150 @@ def test_sanitize_citations_removes_unknown_references():
 
     assert "[S1]" in sanitized
     assert "[S99]" not in sanitized
+
+def test_rag_stream_returns_sources_tokens_and_done(monkeypatch):
+    monkeypatch.setattr(
+        rag_api,
+        "retrieve_chunks",
+        lambda *args, **kwargs: [{
+            "document_id": 8,
+            "chunk_id": 3,
+            "chunk_index": 0,
+            "title": "Study Notes",
+            "original_filename": "notes.pdf",
+            "content": "RAG retrieves relevant context.",
+            "similarity": 0.95,
+        }],
+    )
+
+    captured = {}
+
+    def fake_stream(*, db, user, request):
+        captured["request"] = request
+        yield "RAG "
+        yield "works [S1]. "
+        yield "Unsupported [S99]."
+
+    monkeypatch.setattr(rag_api.ai_service, "stream", fake_stream)
+
+    with TestClient(app) as client:
+        response = client.post(
+            "/api/v1/rag/stream",
+            json={"question": "What does RAG do?"},
+        )
+
+    assert response.status_code == 200
+    assert "text/event-stream" in response.headers["content-type"]
+
+    body = response.text
+    assert "event: sources" in body
+    assert "notes.pdf" in body
+    assert "event: token" in body
+    assert "[S1]" in body
+    assert "[S99]" not in body
+    assert "event: done" in body
+    assert "event: error" not in body
+    assert captured["request"].system_prompt is not None
+
+
+def test_rag_stream_maps_quota_failure_to_error_event(monkeypatch):
+    monkeypatch.setattr(
+        rag_api,
+        "retrieve_chunks",
+        lambda *args, **kwargs: [{
+            "document_id": 8,
+            "chunk_id": 3,
+            "title": "Notes",
+            "content": "Useful context",
+            "similarity": 0.8,
+        }],
+    )
+
+    def fail_stream(**kwargs):
+        raise AIServiceQuotaError("Quota exhausted.")
+        yield
+
+    monkeypatch.setattr(rag_api.ai_service, "stream", fail_stream)
+
+    with TestClient(app) as client:
+        response = client.post(
+            "/api/v1/rag/stream",
+            json={"question": "Question"},
+        )
+
+    assert response.status_code == 200
+    assert "event: error" in response.text
+    assert "Daily AI request limit reached." in response.text
+    assert "event: done" not in response.text
+
+
+def test_rag_stream_reports_partial_provider_failure(monkeypatch):
+    monkeypatch.setattr(
+        rag_api,
+        "retrieve_chunks",
+        lambda *args, **kwargs: [{
+            "document_id": 8,
+            "chunk_id": 3,
+            "title": "Notes",
+            "content": "Useful context",
+            "similarity": 0.8,
+        }],
+    )
+
+    def failing_stream(**kwargs):
+        yield "Partial answer"
+        raise AIServiceError("Provider failed.")
+
+    monkeypatch.setattr(rag_api.ai_service, "stream", failing_stream)
+
+    with TestClient(app) as client:
+        response = client.post(
+            "/api/v1/rag/stream",
+            json={"question": "Question"},
+        )
+
+    assert response.status_code == 200
+    assert "Partial answer" in response.text
+    assert "event: error" in response.text
+    assert "event: done" not in response.text
+
+
+def test_rag_stream_returns_404_without_context(monkeypatch):
+    monkeypatch.setattr(
+        rag_api,
+        "retrieve_chunks",
+        lambda *args, **kwargs: [],
+    )
+
+    with TestClient(app) as client:
+        response = client.post(
+            "/api/v1/rag/stream",
+            json={"question": "Question"},
+        )
+
+    assert response.status_code == 404
+
+
+def test_safe_stream_text_handles_split_citations():
+    included = [{"reference": "S1"}]
+
+    first, buffer = rag_api._safe_stream_text(
+        "Supported [S",
+        included,
+    )
+
+    second, buffer = rag_api._safe_stream_text(
+        buffer + "1]. Unsupported [S99",
+        included,
+    )
+
+    third, buffer = rag_api._safe_stream_text(
+        buffer + "].",
+        included,
+        final=True,
+    )
+
+    assert first == "Supported "
+    assert second == "[S1]. Unsupported "
+    assert third == "."
+    assert buffer == ""

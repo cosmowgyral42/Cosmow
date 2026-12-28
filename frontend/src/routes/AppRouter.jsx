@@ -1,10 +1,13 @@
-﻿import { Navigate, Route, Routes } from "react-router-dom";
+﻿import { lazy, Suspense } from "react";
+import { Navigate, Route, Routes } from "react-router-dom";
 import { useAuth } from "../hooks/useAuth.js";
-import LoginPage from "../pages/LoginPage.jsx";
-import SignupPage from "../pages/SignupPage.jsx";
-import DashboardPage from "../pages/DashboardPage.jsx";
-import DocumentsPage from "../pages/DocumentsPage.jsx";
 import ProtectedRoute from "./ProtectedRoute.jsx";
+
+const LoginPage = lazy(() => import("../pages/LoginPage.jsx"));
+const SignupPage = lazy(() => import("../pages/SignupPage.jsx"));
+const DashboardPage = lazy(() => import("../pages/DashboardPage.jsx"));
+const DocumentsPage = lazy(() => import("../pages/DocumentsPage.jsx"));
+const ChatPage = lazy(() => import("../pages/ChatPage.jsx"));
 
 function HomeRedirect() {
   const { loading, isAuthenticated } = useAuth();
@@ -18,17 +21,20 @@ function HomeRedirect() {
 
 export default function AppRouter() {
   return (
-    <Routes>
-      <Route path="/" element={<HomeRedirect />} />
-      <Route path="/login" element={<LoginPage />} />
-      <Route path="/signup" element={<SignupPage />} />
+    <Suspense fallback={<main className="auth-shell"><p>Loading Cosmow...</p></main>}>
+      <Routes>
+        <Route path="/" element={<HomeRedirect />} />
+        <Route path="/login" element={<LoginPage />} />
+        <Route path="/signup" element={<SignupPage />} />
 
-      <Route element={<ProtectedRoute />}>
-        <Route path="/dashboard" element={<DashboardPage />} />
-        <Route path="/documents" element={<DocumentsPage />} />
-      </Route>
+        <Route element={<ProtectedRoute />}>
+          <Route path="/dashboard" element={<DashboardPage />} />
+          <Route path="/documents" element={<DocumentsPage />} />
+          <Route path="/chat" element={<ChatPage />} />
+        </Route>
 
-      <Route path="*" element={<Navigate to="/" replace />} />
-    </Routes>
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Routes>
+    </Suspense>
   );
 }

@@ -110,6 +110,8 @@ class OpenRouterProvider(AIProvider):
                 "OpenRouter API key is not configured."
             )
 
+        saw_done = False
+
         try:
             with httpx.stream(
                 "POST",
@@ -123,6 +125,7 @@ class OpenRouterProvider(AIProvider):
                     raise AIProviderRateLimitError(
                         "OpenRouter request failed with status 429 (rate limit)."
                     )
+
                 if response.is_error:
                     raise AIProviderError(
                         f"OpenRouter request failed with status {response.status_code}."
@@ -135,6 +138,7 @@ class OpenRouterProvider(AIProvider):
                     data = line[5:].strip()
 
                     if data == "[DONE]":
+                        saw_done = True
                         break
 
                     try:
@@ -142,16 +146,33 @@ class OpenRouterProvider(AIProvider):
                     except json.JSONDecodeError:
                         continue
 
+                    if not isinstance(chunk, dict):
+                        continue
+
+                    if chunk.get("error"):
+                        raise AIProviderError(
+                            "OpenRouter reported a streaming provider error."
+                        )
+
                     choices = chunk.get("choices", [])
 
-                    if not choices:
+                    if not choices or not isinstance(choices, list):
                         continue
 
                     delta = choices[0].get("delta", {})
+
+                    if not isinstance(delta, dict):
+                        continue
+
                     content = delta.get("content")
 
                     if isinstance(content, str) and content:
                         yield content
+
+                if not saw_done:
+                    raise AIProviderError(
+                        "OpenRouter stream ended unexpectedly."
+                    )
 
         except httpx.RequestError as exc:
             raise AIProviderError(

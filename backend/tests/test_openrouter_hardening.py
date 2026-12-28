@@ -100,3 +100,70 @@ def test_openrouter_stream_handles_http_error():
                     AIRequest(prompt="Hello")
                 )
             )
+
+def test_openrouter_stream_rejects_unexpected_end():
+    provider = OpenRouterProvider(api_key="test-key")
+
+    class FakeResponse:
+        is_error = False
+
+        def iter_lines(self):
+            yield 'data: {"choices":[{"delta":{"content":"Partial"}}]}'
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            pass
+
+    with patch("httpx.stream", return_value=FakeResponse()):
+        with pytest.raises(
+            AIProviderError,
+            match="ended unexpectedly",
+        ):
+            list(provider.stream(AIRequest(prompt="Hello")))
+
+
+def test_openrouter_stream_handles_provider_error_event():
+    provider = OpenRouterProvider(api_key="test-key")
+
+    class FakeResponse:
+        is_error = False
+
+        def iter_lines(self):
+            yield 'data: {"error":{"message":"provider failed"}}'
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            pass
+
+    with patch("httpx.stream", return_value=FakeResponse()):
+        with pytest.raises(
+            AIProviderError,
+            match="streaming provider error",
+        ):
+            list(provider.stream(AIRequest(prompt="Hello")))
+
+
+def test_openrouter_stream_accepts_done_after_content():
+    provider = OpenRouterProvider(api_key="test-key")
+
+    class FakeResponse:
+        is_error = False
+
+        def iter_lines(self):
+            yield 'data: {"choices":[{"delta":{"content":"Hello"}}]}'
+            yield "data: [DONE]"
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            pass
+
+    with patch("httpx.stream", return_value=FakeResponse()):
+        result = list(provider.stream(AIRequest(prompt="Hello")))
+
+    assert result == ["Hello"]
