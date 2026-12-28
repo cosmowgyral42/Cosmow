@@ -259,3 +259,63 @@ def test_rag_maps_gemini_embedding_quota_to_429(monkeypatch):
         "Gemini request limit reached. Please wait before trying again."
     )
     assert "Private provider details" not in response.text
+
+
+def test_rag_rejects_whitespace_only_question():
+    with TestClient(app) as client:
+        response = client.post(
+            "/api/v1/rag/ask",
+            json={"question": "     "},
+        )
+
+    assert response.status_code == 422
+
+
+def test_rag_limits_context_and_returns_only_included_sources(monkeypatch):
+    chunks = [
+        {
+            "document_id": 8,
+            "chunk_id": index,
+            "title": "Large notes",
+            "content": f"Evidence {index}. " + ("x" * 1000),
+            "similarity": 0.99 - index * 0.01,
+        }
+        for index in range(10)
+    ]
+
+    monkeypatch.setattr(
+        rag_api,
+        "retrieve_chunks",
+        lambda *args, **kwargs: chunks,
+    )
+
+    captured = {}
+
+    def fake_generate(*, db, user, request):
+        captured["prompt"] = request.prompt
+        return AIResponse(
+            content="Answer based on retrieved evidence.",
+            model="fake-model",
+            provider="fake",
+        )
+
+    monkeypatch.setattr(rag_api.ai_service, "generate", fake_generate)
+
+    with TestClient(app) as client:
+        response = client.post(
+            "/api/v1/rag/ask",
+            json={"question": "Q" * 4000, "limit": 10},
+        )
+
+    assert response.status_code == 200
+    assert len(captured["prompt"]) <= 12000
+
+    returned_ids = [
+        source["chunk_id"] for source in response.json()["sources"]
+    ]
+
+    assert returned_ids
+    assert len(returned_ids) < 10
+    assert returned_ids == sorted(returned_ids)
+    assert f"chunk {returned_ids[0]}" in captured["prompt"]
+    assert f"chunk {returned_ids[-1]}" in captured["prompt"]
