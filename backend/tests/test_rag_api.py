@@ -319,3 +319,37 @@ def test_rag_limits_context_and_returns_only_included_sources(monkeypatch):
     assert returned_ids == sorted(returned_ids)
     assert f"chunk {returned_ids[0]}" in captured["prompt"]
     assert f"chunk {returned_ids[-1]}" in captured["prompt"]
+
+from app.api.rag import build_context, sanitize_citations
+
+
+def test_build_context_assigns_source_references_and_metadata():
+    chunks = [
+        {
+            "document_id": 12,
+            "chunk_id": 45,
+            "chunk_index": 2,
+            "title": "Database Notes",
+            "original_filename": "database_notes.pdf",
+            "content": "Indexes improve query performance.",
+            "similarity": 0.91,
+        }
+    ]
+
+    prompt, included = build_context("Why use indexes?", chunks)
+
+    assert "[S1]" in prompt
+    assert "database_notes.pdf" in prompt
+    assert "document: 12" in prompt
+    assert "chunk: 45" in prompt
+    assert included[0]["reference"] == "S1"
+
+
+def test_sanitize_citations_removes_unknown_references():
+    included = [{"reference": "S1"}]
+
+    answer = "Indexes help [S1]. This claim is unsupported [S99]."
+    sanitized = sanitize_citations(answer, included)
+
+    assert "[S1]" in sanitized
+    assert "[S99]" not in sanitized

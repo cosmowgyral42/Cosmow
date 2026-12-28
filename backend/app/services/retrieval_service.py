@@ -1,4 +1,4 @@
-import math
+﻿import math
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -50,7 +50,7 @@ def retrieve_chunks(
         ).label("cosine_distance")
 
         rows = db.execute(
-            select(DocumentChunk, Document.title, cosine_distance)
+            select(DocumentChunk, Document, cosine_distance)
             .join(Document, Document.id == DocumentChunk.document_id)
             .where(
                 Document.user_id == user_id,
@@ -62,7 +62,7 @@ def retrieve_chunks(
         ).all()
 
         results = []
-        for chunk, title, distance in rows:
+        for chunk, document, distance in rows:
             if distance is None or not math.isfinite(distance):
                 continue
 
@@ -70,10 +70,24 @@ def retrieve_chunks(
             if similarity < settings.rag_min_similarity:
                 continue
 
+            # The fallbacks preserve compatibility with lightweight unit-test rows.
+            title = (
+                document.title
+                if hasattr(document, "title")
+                else str(document)
+            )
+            original_filename = getattr(
+                document,
+                "original_filename",
+                title,
+            )
+
             results.append({
                 "chunk_id": chunk.id,
+                "chunk_index": getattr(chunk, "chunk_index", 0),
                 "document_id": chunk.document_id,
                 "title": title,
+                "original_filename": original_filename,
                 "content": chunk.content,
                 "similarity": similarity,
             })
