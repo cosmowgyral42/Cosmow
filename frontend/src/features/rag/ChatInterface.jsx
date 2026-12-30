@@ -1,10 +1,28 @@
-﻿import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { streamRagAnswer } from "./ragService.js";
+import { createConversation } from "./conversationService.js";
 import ChatInput from "./ChatInput.jsx";
 import ChatMessage from "./ChatMessage.jsx";
 
-export default function ChatInterface() {
-  const [messages, setMessages] = useState([]);
+const suggestions = [
+  "Summarize my uploaded documents",
+  "What are the most important ideas?",
+  "Find key facts and supporting evidence",
+  "What topics appear across my documents?",
+];
+
+export default function ChatInterface({
+  conversationId = null,
+  initialMessages = [],
+  onConversationCreated,
+  onSourcesChange,
+  onSourceSelect,
+} = {}) {
+  const [messages, setMessages] = useState(() => initialMessages.map((m) => ({
+    ...m,
+    id: m.id ?? crypto.randomUUID(),
+    status: "complete",
+  })));
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const controllerRef = useRef(null);
@@ -14,26 +32,23 @@ export default function ChatInterface() {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages]);
 
-  useEffect(() => {
-    return () => controllerRef.current?.abort();
-  }, []);
+  useEffect(() => () => controllerRef.current?.abort(), []);
 
   function stopGeneration() {
     controllerRef.current?.abort();
   }
 
   async function sendQuestion(question) {
-    if (loading) return;
+    if (loading || !question.trim()) return;
 
     const controller = new AbortController();
     controllerRef.current = controller;
-
     const userId = crypto.randomUUID();
     const assistantId = crypto.randomUUID();
 
     setError("");
+    onSourcesChange?.([]);
     setLoading(true);
-
     setMessages((current) => [
       ...current,
       { id: userId, role: "user", content: question },
@@ -43,60 +58,62 @@ export default function ChatInterface() {
         content: "",
         sources: [],
         status: "streaming",
+        stage: "Searching documents",
       },
     ]);
 
     try {
+      let activeId = conversationId;
+      if (!activeId) {
+        const created = await createConversation();
+        activeId = created.id;
+        if (!activeId) throw new Error("Conversation could not be created.");
+        onConversationCreated?.(created);
+      }
+
       for await (const item of streamRagAnswer(question, {
         signal: controller.signal,
+        conversationId: activeId,
       })) {
         if (item.event === "sources") {
-          setMessages((current) =>
-            current.map((message) =>
-              message.id === assistantId
-                ? { ...message, sources: item.data.sources || [] }
-                : message
-            )
-          );
+          const sources = item.data.sources || [];
+          onSourcesChange?.(sources);
+          setMessages((current) => current.map((message) =>
+            message.id === assistantId
+              ? { ...message, sources, stage: `Found ${sources.length} relevant sources` }
+              : message
+          ));
         }
 
         if (item.event === "token") {
           const token = item.data.content || "";
-
-          setMessages((current) =>
-            current.map((message) =>
-              message.id === assistantId
-                ? { ...message, content: message.content + token }
-                : message
-            )
-          );
+          setMessages((current) => current.map((message) =>
+            message.id === assistantId
+              ? { ...message, content: message.content + token, stage: "Writing answer" }
+              : message
+          ));
         }
 
         if (item.event === "done") {
-          setMessages((current) =>
-            current.map((message) =>
-              message.id === assistantId
-                ? { ...message, status: "complete" }
-                : message
-            )
-          );
+          setMessages((current) => current.map((message) =>
+            message.id === assistantId
+              ? { ...message, status: "complete", stage: "" }
+              : message
+          ));
         }
       }
     } catch (err) {
       const cancelled = err.name === "AbortError" || controller.signal.aborted;
-
-      setMessages((current) =>
-        current.map((message) =>
-          message.id === assistantId
-            ? {
-                ...message,
-                status: cancelled ? "cancelled" : "error",
-                error: cancelled ? "" : err.message,
-              }
-            : message
-        )
-      );
-
+      setMessages((current) => current.map((message) =>
+        message.id === assistantId
+          ? {
+              ...message,
+              status: cancelled ? "cancelled" : "error",
+              stage: "",
+              error: cancelled ? "" : err.message,
+            }
+          : message
+      ));
       if (!cancelled) setError(err.message || "Unable to generate an answer.");
     } finally {
       if (controllerRef.current === controller) {
@@ -119,29 +136,34 @@ export default function ChatInterface() {
       <div className="rag-conversation" aria-live="polite">
         {messages.length === 0 ? (
           <div className="rag-empty">
-            <span aria-hidden="true">✦</span>
+            <span aria-hidden="true">?</span>
             <h3>Your knowledge is ready.</h3>
-            <p>Ask a question about your indexed documents to begin.</p>
+            <p>Choose a starting question or ask your own.</p>
+            <div className="cw-suggestions">
+              {suggestions.map((suggestion) => (
+                <button key={suggestion} type="button" disabled={loading}
+                  onClick={() => sendQuestion(suggestion)}>
+                  {suggestion}
+                </button>
+              ))}
+            </div>
           </div>
         ) : (
           messages.map((message) => (
-            <ChatMessage key={message.id} message={message} />
+            <ChatMessage key={message.id} message={message} onSourceSelect={onSourceSelect} />
           ))
         )}
         <div ref={bottomRef} />
       </div>
 
       {error && (
-        <p className="rag-error-banner" role="alert">
-          {error}
-        </p>
+        <div className="rag-error-banner" role="alert">
+          <span>{error}</span>
+          <button type="button" onClick={() => setError("")}>Dismiss</button>
+        </div>
       )}
 
-      <ChatInput
-        onSend={sendQuestion}
-        onStop={stopGeneration}
-        loading={loading}
-      />
+      <ChatInput onSend={sendQuestion} onStop={stopGeneration} loading={loading} />
     </section>
   );
 }

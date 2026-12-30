@@ -1,4 +1,4 @@
-import json
+﻿import json
 import re
 from typing import Annotated
 
@@ -20,6 +20,7 @@ from app.services.ai_service import (
     AIServiceRateLimitError,
 )
 from app.services.retrieval_service import RetrievalError, retrieve_chunks
+from app.repositories.conversation import create_message, get_conversation_by_id
 
 router = APIRouter(prefix="/rag", tags=["RAG"])
 ai_service = AIService(provider=OpenRouterProvider())
@@ -31,6 +32,7 @@ MAX_SOURCE_EXCERPT_CHARS = 500
 class RAGQuestion(BaseModel):
     question: str = Field(min_length=1, max_length=4000)
     limit: int = Field(default=5, ge=1, le=10)
+    conversation_id: int | None = Field(default=None, ge=1)
 
     @field_validator("question")
     @classmethod
@@ -285,6 +287,14 @@ def stream_rag(
     current_user: Annotated[User, Depends(get_current_user)],
     db: Annotated[Session, Depends(get_db)],
 ):
+    conversation = None
+    if request.conversation_id is not None:
+        conversation = get_conversation_by_id(
+            db, request.conversation_id, current_user.id
+        )
+        if conversation is None:
+            raise HTTPException(status_code=404, detail="Conversation not found.")
+
     try:
         chunks = retrieve_chunks(
             db,
@@ -362,6 +372,12 @@ def stream_rag(
         for item in included_chunks
     ]
 
+    if conversation is not None:
+        create_message(
+            db, conversation.id, current_user.id,
+            role="user", content=request.question,
+        )
+
     def generate_events():
         yield _sse_event("sources", {"sources": sources})
 
@@ -373,6 +389,7 @@ def stream_rag(
 
         buffer = ""
         has_content = False
+        answer_parts = []
 
         try:
             for chunk in stream:
@@ -387,6 +404,7 @@ def stream_rag(
 
                 if safe_text:
                     has_content = True
+                    answer_parts.append(safe_text)
                     yield _sse_event(
                         "token",
                         {"content": safe_text},
@@ -400,6 +418,7 @@ def stream_rag(
 
             if safe_text:
                 has_content = True
+                answer_parts.append(safe_text)
                 yield _sse_event(
                     "token",
                     {"content": safe_text},
@@ -411,6 +430,14 @@ def stream_rag(
                     {"message": "AI service returned an empty response."},
                 )
                 return
+
+            if conversation is not None:
+                create_message(
+                    db, conversation.id, current_user.id,
+                    role="assistant",
+                    content="".join(answer_parts),
+                    sources=sources,
+                )
 
             yield _sse_event("done", {})
 

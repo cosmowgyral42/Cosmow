@@ -500,3 +500,147 @@ def test_safe_stream_text_handles_split_citations():
     assert second == "[S1]. Unsupported "
     assert third == "."
     assert buffer == ""
+
+
+def test_rag_stream_persists_user_and_completed_assistant_with_sources(monkeypatch):
+    saved = []
+    conversation = SimpleNamespace(id=101)
+
+    monkeypatch.setattr(
+        rag_api, "get_conversation_by_id",
+        lambda db, conversation_id, user_id: conversation
+        if conversation_id == 101 and user_id == 42 else None,
+    )
+    monkeypatch.setattr(
+        rag_api, "create_message",
+        lambda db, conversation_id, user_id, **kwargs: saved.append({
+            "conversation_id": conversation_id,
+            "user_id": user_id,
+            **kwargs,
+        }),
+    )
+    monkeypatch.setattr(
+        rag_api, "retrieve_chunks",
+        lambda *args, **kwargs: [{
+            "document_id": 8, "chunk_id": 3, "chunk_index": 0,
+            "title": "Study Notes", "original_filename": "notes.pdf",
+            "content": "RAG retrieves context.", "similarity": 0.95,
+        }],
+    )
+
+    def fake_stream(**kwargs):
+        yield "RAG retrieves "
+        yield "context [S1]."
+
+    monkeypatch.setattr(rag_api.ai_service, "stream", fake_stream)
+
+    with TestClient(app) as client:
+        response = client.post(
+            "/api/v1/rag/stream",
+            json={"question": "Explain RAG", "conversation_id": 101},
+        )
+
+    assert response.status_code == 200
+    assert "event: done" in response.text
+    assert len(saved) == 2
+    assert saved[0]["role"] == "user"
+    assert saved[0]["content"] == "Explain RAG"
+    assert saved[1]["role"] == "assistant"
+    assert saved[1]["content"] == "RAG retrieves context [S1]."
+    assert saved[1]["sources"][0]["reference"] == "S1"
+
+
+def test_rag_stream_rejects_conversation_not_owned_by_user(monkeypatch):
+    monkeypatch.setattr(rag_api, "get_conversation_by_id", lambda *args: None)
+
+    def unexpected_retrieval(*args, **kwargs):
+        raise AssertionError("Retrieval must not run for an unowned conversation")
+
+    monkeypatch.setattr(rag_api, "retrieve_chunks", unexpected_retrieval)
+
+    with TestClient(app) as client:
+        response = client.post(
+            "/api/v1/rag/stream",
+            json={"question": "Explain RAG", "conversation_id": 999},
+        )
+
+    assert response.status_code == 404
+    assert response.json()["detail"] == "Conversation not found."
+
+
+def test_rag_stream_does_not_persist_partial_assistant_answer(monkeypatch):
+    saved = []
+    conversation = SimpleNamespace(id=102)
+
+    monkeypatch.setattr(
+        rag_api, "get_conversation_by_id",
+        lambda *args: conversation,
+    )
+    monkeypatch.setattr(
+        rag_api, "create_message",
+        lambda db, conversation_id, user_id, **kwargs: saved.append(kwargs),
+    )
+    monkeypatch.setattr(
+        rag_api, "retrieve_chunks",
+        lambda *args, **kwargs: [{
+            "document_id": 8, "chunk_id": 3, "chunk_index": 0,
+            "title": "Notes", "content": "Useful context",
+            "similarity": 0.8,
+        }],
+    )
+
+    def failing_stream(**kwargs):
+        yield "Partial answer"
+        raise AIServiceError("Provider failed.")
+
+    monkeypatch.setattr(rag_api.ai_service, "stream", failing_stream)
+
+    with TestClient(app) as client:
+        response = client.post(
+            "/api/v1/rag/stream",
+            json={"question": "Question", "conversation_id": 102},
+        )
+
+    assert response.status_code == 200
+    assert "event: error" in response.text
+    assert "event: done" not in response.text
+    assert len(saved) == 1
+    assert saved[0]["role"] == "user"
+
+
+def test_rag_stream_does_not_persist_empty_assistant_answer(monkeypatch):
+    saved = []
+    conversation = SimpleNamespace(id=103)
+
+    monkeypatch.setattr(
+        rag_api, "get_conversation_by_id",
+        lambda *args: conversation,
+    )
+    monkeypatch.setattr(
+        rag_api, "create_message",
+        lambda db, conversation_id, user_id, **kwargs: saved.append(kwargs),
+    )
+    monkeypatch.setattr(
+        rag_api, "retrieve_chunks",
+        lambda *args, **kwargs: [{
+            "document_id": 8, "chunk_id": 3, "chunk_index": 0,
+            "title": "Notes", "content": "Useful context",
+            "similarity": 0.8,
+        }],
+    )
+    monkeypatch.setattr(
+        rag_api.ai_service, "stream",
+        lambda **kwargs: iter(()),
+    )
+
+    with TestClient(app) as client:
+        response = client.post(
+            "/api/v1/rag/stream",
+            json={"question": "Question", "conversation_id": 103},
+        )
+
+    assert response.status_code == 200
+    assert "event: error" in response.text
+    assert "event: done" not in response.text
+    assert len(saved) == 1
+    assert saved[0]["role"] == "user"

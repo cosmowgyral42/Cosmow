@@ -2,6 +2,7 @@
 import { Navigate, Route, Routes } from "react-router-dom";
 import { useAuth } from "../hooks/useAuth.js";
 import ProtectedRoute from "./ProtectedRoute.jsx";
+import AppLayout from "../components/workspace/AppLayout.jsx";
 
 const LoginPage = lazy(() => import("../pages/LoginPage.jsx"));
 const SignupPage = lazy(() => import("../pages/SignupPage.jsx"));
@@ -28,9 +29,11 @@ export default function AppRouter() {
         <Route path="/signup" element={<SignupPage />} />
 
         <Route element={<ProtectedRoute />}>
-          <Route path="/dashboard" element={<DashboardPage />} />
-          <Route path="/documents" element={<DocumentsPage />} />
-          <Route path="/chat" element={<ChatPage />} />
+          <Route element={<AppLayout />}>
+            <Route path="/dashboard" element={<DashboardPage />} />
+            <Route path="/documents" element={<DocumentsPage />} />
+            <Route path="/chat" element={<ChatPage />} />
+          </Route>
         </Route>
 
         <Route path="*" element={<Navigate to="/" replace />} />

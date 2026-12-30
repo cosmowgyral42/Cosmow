@@ -26,7 +26,7 @@ class OpenRouterProvider(AIProvider):
         if settings.ai_model not in FREE_AI_MODELS:
             raise AIProviderError("Configured AI model is not allowed.")
 
-        self.api_key = api_key or settings.openrouter_api_key
+        self.api_key = settings.openrouter_api_key if api_key is None else api_key
         self.base_url = base_url or settings.openrouter_base_url
         self.timeout = timeout or settings.openrouter_timeout_seconds
 
