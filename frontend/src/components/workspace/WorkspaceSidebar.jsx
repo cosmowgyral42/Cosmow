@@ -1,4 +1,4 @@
-﻿import { Link, NavLink } from "react-router-dom";
+import { Link, NavLink } from "react-router-dom";
 
 export default function WorkspaceSidebar({
   documents = [],
@@ -10,9 +10,15 @@ export default function WorkspaceSidebar({
   onLogout,
 }) {
   return (
-    <aside className={`cw-sidebar ${isOpen ? "is-open" : ""}`}>
+    <aside
+      id="cw-primary-navigation"
+      className={`cw-sidebar ${isOpen ? "is-open" : ""}`}
+      aria-label="Workspace navigation"
+      aria-hidden={isMobile && !isOpen}
+      inert={isMobile && !isOpen}
+    >
       <Link className="cw-brand" to="/dashboard" onClick={onClose}>
-        <span className="cw-brand-mark">C</span>
+        <span className="cw-brand-mark" aria-hidden="true">C</span>
         <span>COSMOW</span>
       </Link>
 
@@ -51,26 +57,26 @@ export default function WorkspaceSidebar({
         </NavLink>
       </nav>
 
-      <section className="cw-sidebar-documents">
+      <section className="cw-sidebar-documents" aria-labelledby="cw-documents-heading">
         <div className="cw-sidebar-section-heading">
-          <span>Your documents</span>
-          <span>{documents.length}</span>
+          <span id="cw-documents-heading">Your documents</span>
+          <span aria-label={`${documents.length} documents`}>
+            {documents.length}
+          </span>
         </div>
 
         {documentsLoading ? (
-          <p className="cw-sidebar-muted">Loading documents...</p>
+          <p className="cw-sidebar-muted" role="status">Loading documents...</p>
         ) : documentsError ? (
-          <p className="cw-sidebar-error">Documents unavailable</p>
+          <p className="cw-sidebar-error" role="status">Documents unavailable</p>
         ) : documents.length === 0 ? (
-          <p className="cw-sidebar-muted">
-            No documents uploaded yet.
-          </p>
+          <p className="cw-sidebar-muted">No documents uploaded yet.</p>
         ) : (
           <ul className="cw-document-links">
             {documents.map((document) => (
               <li key={document.id}>
                 <Link to="/documents" onClick={onClose}>
-                  <span className="cw-document-dot" />
+                  <span className="cw-document-dot" aria-hidden="true" />
                   <span className="cw-document-name">
                     {document.title ||
                       document.original_filename ||
@@ -83,6 +89,7 @@ export default function WorkspaceSidebar({
                         : "cw-document-status"
                     }
                     title={document.status || "Unknown status"}
+                    aria-label={document.status || "Unknown status"}
                   />
                 </Link>
               </li>
