@@ -220,3 +220,64 @@ def test_stream_http_response_finalizes_quota():
 
     assert body == "firstsecond"
     assert cleanup == {"finalized": 1, "released": 0}
+
+from datetime import date
+from types import SimpleNamespace
+
+
+def test_usage_requires_authentication():
+    response = client.get("/api/v1/ai/usage")
+
+    assert response.status_code == 401
+
+
+def test_usage_returns_zero_for_new_user():
+    token = register_and_login()
+    today = date(2026, 12, 30)
+
+    with patch("app.api.ai.get_user_today", return_value=today), \
+         patch("app.api.ai.get_current_usage", return_value=None), \
+         patch("app.api.ai.settings.daily_ai_request_limit", 5):
+
+        response = client.get(
+            "/api/v1/ai/usage",
+            headers={"Authorization": f"Bearer {token}"},
+        )
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "usage_date": "2026-12-30",
+        "daily_limit": 5,
+        "used": 0,
+        "reserved": 0,
+        "remaining": 5,
+        "reset_date": "2026-12-31",
+    }
+
+
+def test_usage_calculates_used_reserved_and_remaining():
+    token = register_and_login()
+    today = date(2026, 12, 30)
+    usage = SimpleNamespace(
+        request_count=2,
+        reserved_count=1,
+    )
+
+    with patch("app.api.ai.get_user_today", return_value=today), \
+         patch("app.api.ai.get_current_usage", return_value=usage), \
+         patch("app.api.ai.settings.daily_ai_request_limit", 5):
+
+        response = client.get(
+            "/api/v1/ai/usage",
+            headers={"Authorization": f"Bearer {token}"},
+        )
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "usage_date": "2026-12-30",
+        "daily_limit": 5,
+        "used": 2,
+        "reserved": 1,
+        "remaining": 2,
+        "reset_date": "2026-12-31",
+    }

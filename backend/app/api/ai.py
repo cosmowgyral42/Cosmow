@@ -1,4 +1,5 @@
-﻿from typing import Annotated
+from typing import Annotated
+from datetime import timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.responses import StreamingResponse
@@ -9,6 +10,8 @@ from app.ai.schemas import AIRequest, AIResponse
 from app.api.auth_dependencies import get_current_user
 from app.api.dependencies import get_db
 from app.models.user import User
+from app.core.config import settings
+from app.services.ai_quota import get_current_usage, get_user_today
 from app.services.ai_service import (
     AIService,
     AIServiceError,
@@ -90,3 +93,24 @@ def stream_ai_response(
 
     except AIServiceError as exc:
         raise _handle_ai_error(exc) from None
+
+@router.get("/usage")
+def get_ai_usage(
+    current_user: Annotated[User, Depends(get_current_user)],
+    db: Annotated[Session, Depends(get_db)],
+):
+    today = get_user_today(current_user)
+    usage = get_current_usage(db, current_user, today)
+
+    used = usage.request_count if usage else 0
+    reserved = usage.reserved_count if usage else 0
+    limit = settings.daily_ai_request_limit
+
+    return {
+        "usage_date": today.isoformat(),
+        "daily_limit": limit,
+        "used": used,
+        "reserved": reserved,
+        "remaining": max(0, limit - used - reserved),
+        "reset_date": (today + timedelta(days=1)).isoformat(),
+    }

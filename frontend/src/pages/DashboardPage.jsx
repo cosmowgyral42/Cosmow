@@ -1,7 +1,8 @@
-﻿import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "../hooks/useAuth.js";
 import useDocuments from "../hooks/useDocuments.js";
+import { getAIUsage } from "../services/usageService.js";
 import "./dashboard.css";
 
 function formatDate(value) {
@@ -29,6 +30,31 @@ export default function DashboardPage() {
   } = useDocuments({ limit: 5 });
 
   const navigate = useNavigate();
+  const [usage, setUsage] = useState(null);
+  const [usageLoading, setUsageLoading] = useState(true);
+  const [usageError, setUsageError] = useState("");
+
+  async function loadUsage(signal) {
+    setUsageLoading(true);
+    setUsageError("");
+
+    try {
+      const result = await getAIUsage({ signal });
+      setUsage(result);
+    } catch (error) {
+      if (error.name !== "AbortError") {
+        setUsageError(error.message || "Unable to load AI usage.");
+      }
+    } finally {
+      if (!signal?.aborted) setUsageLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    const controller = new AbortController();
+    loadUsage(controller.signal);
+    return () => controller.abort();
+  }, []);
   const [logoutError, setLogoutError] = useState("");
   const [busy, setBusy] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -116,6 +142,73 @@ export default function DashboardPage() {
           </article>
         </section>
 
+        <section className="dashboard-usage-card" aria-label="AI usage">
+          <div className="dashboard-section-heading">
+            <div>
+              <h2>AI usage</h2>
+              <p>Your daily AI request allowance.</p>
+            </div>
+            <span className="dashboard-usage-date">
+              {usage?.usage_date || "Today"}
+            </span>
+          </div>
+
+          {usageLoading && (
+            <p className="dashboard-message" role="status">
+              Loading usage...
+            </p>
+          )}
+
+          {!usageLoading && usageError && (
+            <div className="dashboard-message" role="alert">
+              <p>{usageError}</p>
+              <button
+                className="secondary-button"
+                type="button"
+                onClick={() => loadUsage()}
+              >
+                Retry
+              </button>
+            </div>
+          )}
+
+          {!usageLoading && !usageError && usage && (
+            <>
+              <div className="dashboard-usage-numbers">
+                <strong>{usage.used} / {usage.daily_limit}</strong>
+                <span>{usage.remaining} remaining</span>
+              </div>
+
+              <div
+                className="dashboard-usage-track"
+                role="progressbar"
+                aria-label="Daily AI requests used"
+                aria-valuemin={0}
+                aria-valuemax={usage.daily_limit}
+                aria-valuenow={Math.min(
+                  usage.daily_limit,
+                  usage.used + usage.reserved
+                )}
+              >
+                <div
+                  className="dashboard-usage-fill"
+                  style={{
+                    width: `${usage.daily_limit > 0
+                      ? Math.min(100, ((usage.used + usage.reserved) / usage.daily_limit) * 100)
+                      : 0}%`
+                  }}
+                />
+              </div>
+
+              <p className="dashboard-usage-note">
+                {usage.reserved > 0
+                  ? `${usage.reserved} request(s) currently processing. `
+                  : ""}
+                Daily allowance resets on {usage.reset_date}.
+              </p>
+            </>
+          )}
+        </section>
         <section className="dashboard-main-card">
           <div className="dashboard-section-heading">
             <div>
