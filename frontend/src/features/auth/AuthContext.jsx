@@ -66,6 +66,17 @@ export function AuthProvider({ children }) {
     setAuthError("");
     setLoading(true);
 
+    async function clearInvalidSession() {
+      const { error } = await supabase.auth.signOut();
+
+      if (error) {
+        throw new ApiError(
+          "Your session has expired. Please sign in again.",
+          { status: 401, cause: error }
+        );
+      }
+    }
+
     async function verifySession() {
       try {
         let profile;
@@ -81,13 +92,22 @@ export function AuthProvider({ children }) {
             await supabase.auth.refreshSession();
 
           if (refreshError || !data.session?.access_token) {
-            throw new ApiError(
-              "Your session has expired. Please sign in again.",
-              { status: 401, cause: refreshError || error }
-            );
+            await clearInvalidSession();
+            return;
           }
 
-          profile = await apiRequest("auth/me");
+          try {
+            profile = await apiRequest("auth/me");
+          } catch (retryError) {
+            if (
+              retryError instanceof ApiError &&
+              retryError.status === 401
+            ) {
+              await clearInvalidSession();
+              return;
+            }
+            throw retryError;
+          }
         }
 
         if (active) {

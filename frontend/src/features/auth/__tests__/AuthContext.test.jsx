@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   apiRequest: vi.fn(),
   refreshSession: vi.fn(),
+  signOut: vi.fn(),
   onAuthStateChange: vi.fn(),
   authCallback: null,
 }));
@@ -15,6 +16,7 @@ vi.mock("../../../lib/supabase.js", () => ({
     auth: {
       onAuthStateChange: mocks.onAuthStateChange,
       refreshSession: mocks.refreshSession,
+      signOut: mocks.signOut,
     },
   },
 }));
@@ -58,6 +60,8 @@ describe("AuthProvider session verification", () => {
   beforeEach(() => {
     mocks.apiRequest.mockReset();
     mocks.refreshSession.mockReset();
+    mocks.signOut.mockReset();
+    mocks.signOut.mockResolvedValue({ error: null });
     mocks.onAuthStateChange.mockReset();
 
     mocks.onAuthStateChange.mockImplementation((callback) => {
@@ -120,7 +124,7 @@ describe("AuthProvider session verification", () => {
     expect(mocks.apiRequest).toHaveBeenCalledTimes(2);
   });
 
-  it("reports an expired session when refresh fails", async () => {
+  it("clears the session when refresh fails", async () => {
     const { ApiError } = await import("../../../lib/apiClient.js");
 
     mocks.apiRequest.mockRejectedValue(
@@ -134,9 +138,12 @@ describe("AuthProvider session verification", () => {
     render(<AuthProvider><Consumer /></AuthProvider>);
     emit("SIGNED_IN");
 
-    expect(
-      await screen.findByText("Your session has expired. Please sign in again.")
-    ).toBeTruthy();
+    await vi.waitFor(() => {
+      expect(mocks.signOut).toHaveBeenCalledTimes(1);
+    });
+
+    expect(screen.getByTestId("authenticated").textContent).toBe("false");
+    expect(screen.getByTestId("user").textContent).toBe("none");
     expect(mocks.apiRequest).toHaveBeenCalledTimes(1);
   });
 
