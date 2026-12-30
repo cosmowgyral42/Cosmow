@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from "react";
+﻿import { useEffect, useRef, useState } from "react";
 import { streamRagAnswer } from "./ragService.js";
 import { createConversation } from "./conversationService.js";
+import { getFriendlyErrorMessage } from "../../lib/apiClient.js";
 import ChatInput from "./ChatInput.jsx";
 import ChatMessage from "./ChatMessage.jsx";
 
@@ -110,11 +111,11 @@ export default function ChatInterface({
               ...message,
               status: cancelled ? "cancelled" : "error",
               stage: "",
-              error: cancelled ? "" : err.message,
+              error: cancelled ? "" : getFriendlyErrorMessage(err),
             }
           : message
       ));
-      if (!cancelled) setError(err.message || "Unable to generate an answer.");
+      if (!cancelled) setError(getFriendlyErrorMessage(err));
     } finally {
       if (controllerRef.current === controller) {
         controllerRef.current = null;

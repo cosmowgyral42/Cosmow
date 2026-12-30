@@ -6,7 +6,7 @@ import {
   useState,
 } from "react";
 import { supabase } from "../../lib/supabase.js";
-import { apiRequest } from "../../lib/apiClient.js";
+import { apiRequest, ApiError } from "../../lib/apiClient.js";
 import * as authService from "./authService.js";
 
 export const AuthContext = createContext(null);
@@ -17,9 +17,6 @@ export function AuthProvider({ children }) {
   const [loading, setLoading] = useState(true);
   const [authError, setAuthError] = useState("");
 
-  // Supabase emits INITIAL_SESSION when the listener is registered.
-  // Using that event as the single source of session initialization avoids
-  // racing getSession() against the auth-state listener.
   useEffect(() => {
     if (!supabase) {
       setLoading(false);
@@ -32,7 +29,12 @@ export function AuthProvider({ children }) {
     const {
       data: { subscription },
     } = supabase.auth.onAuthStateChange((event, nextSession) => {
-      if (!active || event === "TOKEN_REFRESHED") return;
+      if (!active) return;
+
+      if (event === "TOKEN_REFRESHED") {
+        setSession(nextSession);
+        return;
+      }
 
       setSession(nextSession);
 
@@ -64,26 +66,52 @@ export function AuthProvider({ children }) {
     setAuthError("");
     setLoading(true);
 
-    apiRequest("auth/me")
-      .then((profile) => {
-        if (active) setUser(profile);
-      })
-      .catch((error) => {
+    async function verifySession() {
+      try {
+        let profile;
+
+        try {
+          profile = await apiRequest("auth/me");
+        } catch (error) {
+          if (!(error instanceof ApiError) || error.status !== 401) {
+            throw error;
+          }
+
+          const { data, error: refreshError } =
+            await supabase.auth.refreshSession();
+
+          if (refreshError || !data.session?.access_token) {
+            throw new ApiError(
+              "Your session has expired. Please sign in again.",
+              { status: 401, cause: refreshError || error }
+            );
+          }
+
+          profile = await apiRequest("auth/me");
+        }
+
+        if (active) {
+          setUser(profile);
+          setAuthError("");
+        }
+      } catch (error) {
         if (active) {
           setUser(null);
           setAuthError(
             error.message || "Could not verify your account with the backend."
           );
         }
-      })
-      .finally(() => {
+      } finally {
         if (active) setLoading(false);
-      });
+      }
+    }
+
+    verifySession();
 
     return () => {
       active = false;
     };
-  }, [session]);
+  }, [session?.user?.id]);
 
   const register = useCallback(
     (email, password) => authService.signUp(email, password),

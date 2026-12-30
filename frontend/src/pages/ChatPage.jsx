@@ -104,7 +104,14 @@ export default function ChatPage() {
           <button type="button" onClick={startNewChat}>+ New</button>
         </div>
 
-        {historyError && <p className="cw-history-error" role="alert">{historyError}</p>}
+        {historyError && (
+  <div className="cw-history-error" role="alert">
+    <p>{historyError}</p>
+    <button type="button" onClick={refreshHistory}>
+      Retry loading history
+    </button>
+  </div>
+)}
 
         {historyLoading ? (
           <p className="cw-history-muted">Loading history...</p>
